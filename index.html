@@ -3,47 +3,82 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Steam Guard Code</title>
-    <script src="https://cdn.jsdelivr.net/npm/steam-totp@2.1.1/index.min.js"></script>
+    <title>Steam Guard Generator</title>
     <style>
-        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #1b2838; color: #fff; }
-        .code { font-size: 48px; font-weight: bold; letter-spacing: 4px; color: #66c0f4; margin: 20px 0; background: #101822; padding: 15px 30px; border-radius: 8px; border: 1px solid #2a475e; }
-        .timer { font-size: 14px; color: #8f98a0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #1b2838; color: #fff; }
+        .box { background: #101822; padding: 30px; border-radius: 12px; border: 1px solid #2a475e; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
+        .title { font-size: 14px; color: #8f98a0; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+        .code { font-size: 52px; font-weight: 800; letter-spacing: 6px; color: #66c0f4; margin: 15px 0; font-family: monospace; }
+        .timer { font-size: 13px; color: #c6d4df; background: #171a21; padding: 6px 12px; border-radius: 20px; display: inline-block; }
     </style>
 </head>
 <body>
-    <div>Ваш код Steam Guard:</div>
-    <div class="code" id="code">---</div>
-    <div class="timer" id="timer">Обновление через: -- сек</div>
+    <div class="box">
+        <div class="title">Код Steam Guard:</div>
+        <div class="code" id="code">-----</div>
+        <div class="timer" id="timer">Обновление через: -- сек</div>
+    </div>
 
     <script>
-        const urlParams = new URLSearchParams(window.location.search);
-        let secret = urlParams.get('secret');
+        const STEAM_CHARS = "23456789BCDFGHJKMNPQRTVWXY";
 
-        function base64ToUint8Array(base64) {
+        function base64ToBytes(base64) {
             const binaryString = atob(base64);
-            const len = binaryString.length;
-            const bytes = new Uint8Array(len);
-            for (let i = 0; i < len; i++) {
+            const bytes = new Uint8Array(binaryString.length);
+            for (let i = 0; i < binaryString.length; i++) {
                 bytes[i] = binaryString.charCodeAt(i);
             }
             return bytes;
         }
 
-        function updateCode() {
+        async function generateSteamCode(secretBase64) {
+            try {
+                const cleanSecret = secretBase64.replace(/ /g, '+');
+                const secretBytes = base64ToBytes(cleanSecret);
+                
+                const time = Math.floor(Date.now() / 1000 / 30);
+                const timeBuffer = new ArrayBuffer(8);
+                const timeView = new DataView(timeBuffer);
+                timeView.setBigUint64(0, BigInt(time), false);
+
+                const key = await crypto.subtle.importKey(
+                    "raw", secretBytes, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]
+                );
+                const signature = await crypto.subtle.sign("HMAC", key, timeBuffer);
+                const hmac = new Uint8Array(signature);
+
+                const offset = hmac[hmac.length - 1] & 0x0f;
+                let fullCode = (
+                    ((hmac[offset] & 0x7f) << 24) |
+                    ((hmac[offset + 1] & 0xff) << 16) |
+                    ((hmac[offset + 2] & 0xff) << 8) |
+                    (hmac[offset + 3] & 0xff)
+                );
+
+                let code = "";
+                for (let i = 0; i < 5; i++) {
+                    code += STEAM_CHARS[fullCode % STEAM_CHARS.length];
+                    fullCode = Math.floor(fullCode / STEAM_CHARS.length);
+                }
+
+                return code;
+            } catch (e) {
+                return "ОШИБКА";
+            }
+        }
+
+        async function updateCode() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const secret = urlParams.get('secret');
+
             if (!secret) {
-                document.getElementById('code').innerText = "Ошибка: Нет ключа";
+                document.getElementById('code').innerText = "НЕТ КЛЮЧА";
                 return;
             }
-            try {
-                const cleanSecret = decodeURIComponent(secret).replace(/ /g, '+');
-                const secretBuffer = base64ToUint8Array(cleanSecret);
-                const code = SteamTotp.getAuthCode(secretBuffer);
-                document.getElementById('code').innerText = code;
-            } catch (e) {
-                document.getElementById('code').innerText = "Ошибка ключа";
-            }
-            
+
+            const code = await generateSteamCode(secret);
+            document.getElementById('code').innerText = code;
+
             const time = Math.floor(Date.now() / 1000);
             const remaining = 30 - (time % 30);
             document.getElementById('timer').innerText = "Обновление через: " + remaining + " сек";
