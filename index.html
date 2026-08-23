@@ -18,7 +18,17 @@
 
     <script>
         const urlParams = new URLSearchParams(window.location.search);
-        const secret = urlParams.get('secret');
+        let secret = urlParams.get('secret');
+
+        function base64ToUint8Array(base64) {
+            const binaryString = atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes;
+        }
 
         function updateCode() {
             if (!secret) {
@@ -26,10 +36,12 @@
                 return;
             }
             try {
-                const code = SteamTotp.getAuthCode(secret);
+                const cleanSecret = decodeURIComponent(secret).replace(/ /g, '+');
+                const secretBuffer = base64ToUint8Array(cleanSecret);
+                const code = SteamTotp.getAuthCode(secretBuffer);
                 document.getElementById('code').innerText = code;
             } catch (e) {
-                document.getElementById('code').innerText = "Неверный ключ";
+                document.getElementById('code').innerText = "Ошибка ключа";
             }
             
             const time = Math.floor(Date.now() / 1000);
